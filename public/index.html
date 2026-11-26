@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>循环关系存储实验室 · 延迟外键与级联删除</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">∞</div>
+        <div>
+          <h1>受限关系存储练习系统</h1>
+          <p>循环外键 · 延迟提交校验 · 级联删除图 · 崩溃整笔回滚</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <div id="versionPill" class="pill" data-testid="version-pill">已提交版本：–</div>
+        <button id="resetBtn" class="btn secondary" type="button">重置练习数据</button>
+        <button id="newTxBtn" class="btn secondary" type="button">开始新事务</button>
+      </div>
+    </header>
+
+    <section class="scenario-bar" aria-label="练习场景">
+      <div class="scenario-copy">
+        <strong>一键构造场景</strong>
+        <span>载入后可在中间查看事务内的待删除图，再到右侧提交或注入崩溃。</span>
+      </div>
+      <div class="scenario-buttons">
+        <button class="btn scenario danger-outline" data-scenario="fk-failure" type="button">
+          延迟 FK 提交失败：删除 emp-ice
+        </button>
+        <button class="btn scenario cycle-outline" data-scenario="employee-cycle" type="button">
+          员工循环：emp-o ↔ emp-uro
+        </button>
+        <button class="btn scenario cycle-outline" data-scenario="comment-cycle" type="button">
+          评论循环：cmt-a ↔ cmt-b
+        </button>
+        <button class="btn scenario success-outline" data-scenario="department-success" type="button">
+          成功级联：删除 dep-alpine
+        </button>
+        <button class="btn scenario crash-outline" data-scenario="crash-loop" type="button">
+          崩溃演练：dep-loop 第 2 步崩溃
+        </button>
+      </div>
+    </section>
+
+    <main class="layout">
+      <section class="panel tables-panel" aria-labelledby="tablesTitle">
+        <div class="panel-head">
+          <h2 id="tablesTitle">真实已提交表</h2>
+          <span id="sourceTruthBadge" class="badge neutral">source of truth</span>
+        </div>
+        <p class="panel-hint">
+          这里始终来自已提交快照。事务中的行只会被标记为“待删除”，提交或恢复前不会真正消失。
+        </p>
+        <div id="tableBrowser" class="table-browser" data-testid="table-browser"></div>
+      </section>
+
+      <section class="panel graph-panel" aria-labelledby="graphTitle">
+        <div class="panel-head graph-head">
+          <div>
+            <h2 id="graphTitle">事务内的待删除图</h2>
+            <p id="txSummary" class="panel-hint">尚未开始事务。</p>
+          </div>
+          <div id="graphStats" class="stat-chips" data-testid="graph-stats"></div>
+        </div>
+
+        <div class="legend" aria-label="图例">
+          <span><i class="dot delete"></i>唯一待删除记录</span>
+          <span><i class="dot block"></i>阻塞引用</span>
+          <span><i class="dot nullify"></i>SET NULL 保留</span>
+          <span><i class="line cycle"></i>循环边</span>
+        </div>
+
+        <div id="graphCanvas" class="graph-canvas" data-testid="deletion-graph">
+          <div class="empty-graph">
+            <strong>待删除图为空</strong>
+            <span>点击左侧记录的“加入删除”，或选择上方练习场景。</span>
+          </div>
+        </div>
+
+        <div class="graph-details">
+          <div>
+            <h3>物理删除顺序（每个节点仅一次）</h3>
+            <ol id="deleteSequence" class="sequence" data-testid="delete-sequence"></ol>
+          </div>
+          <div>
+            <h3>循环与重复访问（循环不会造成重复删除）</h3>
+            <div id="duplicateEvents" class="duplicate-events" data-testid="duplicate-events"></div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side-column">
+        <section class="panel commit-panel" aria-labelledby="commitTitle">
+          <div class="panel-head">
+            <h2 id="commitTitle">提交时的校验</h2>
+          </div>
+          <div id="constraintModes" class="constraint-modes" data-testid="constraint-modes"></div>
+
+          <div class="crash-control">
+            <label for="crashAfterInput">模拟在第 N 次唯一行删除后崩溃</label>
+            <div class="crash-row">
+              <input id="crashAfterInput" type="number" min="1" value="2" data-testid="crash-after-input" />
+              <button id="crashBtn" class="btn crash" type="button" data-testid="crash-button">
+                删除中途崩溃并恢复
+              </button>
+            </div>
+          </div>
+
+          <div class="commit-actions">
+            <button id="commitBtn" class="btn primary" type="button" data-testid="commit-button">
+              提交并执行提交时校验
+            </button>
+            <button id="rollbackBtn" class="btn ghost" type="button" data-testid="rollback-button">仅回滚当前事务</button>
+          </div>
+          <p id="actionHint" class="action-hint">
+            延迟检查的外键允许事务内暂时悬空；只有点击提交时才按最终快照统一检查。
+          </p>
+        </section>
+
+        <section id="reportPanel" class="panel report-panel" aria-live="polite" data-testid="report-panel">
+          <div class="panel-head">
+            <h2>校验 / 崩溃报告</h2>
+          </div>
+          <div id="reportBody" class="report-body">
+            <div class="muted">等待操作。提交失败或崩溃后，这里会显示完整原因和恢复结果。</div>
+          </div>
+        </section>
+
+        <section class="panel retained-panel" aria-labelledby="retainedTitle">
+          <div class="panel-head">
+            <h2 id="retainedTitle">失败后真实保留的记录</h2>
+            <button id="refreshRetainedBtn" class="btn tiny secondary" type="button">重新读取</button>
+          </div>
+          <div id="retainedBody" data-testid="retained-records"></div>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="footer">
+      <span>零依赖 Node.js 实现 · 快照事务 / Map 去重闭包 / 提交点全量外键校验 / 崩溃丢弃草稿</span>
+      <span id="healthPill" class="pill tiny">检查服务中…</span>
+    </footer>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
